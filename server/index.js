@@ -114,8 +114,8 @@ const server = createServer(async (req, res) => {
       const body = await readBody(req);
       const quantity = Number(body.quantity);
       const country = String(body.destination_country || "").trim().toUpperCase();
-      if (!body.product_id || !Number.isFinite(quantity) || quantity <= 0 || !/^[A-Z]{2}$/.test(country)) {
-        return send(res, 400, { error: "Provide a product, a quantity greater than zero, and a two-letter destination country code." });
+      if (!body.product_id || !Number.isFinite(quantity) || quantity <= 0 || country.length < 2 || country.length > 80) {
+        return send(res, 400, { error: "Provide a product, a quantity greater than zero, and a valid destination country." });
       }
       const { data, error } = await auth.client.from("product_inquiries").insert({
         customer_id: auth.user.id,
