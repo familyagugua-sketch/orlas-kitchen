@@ -53,8 +53,17 @@ function App() {
     ]);
     if (profileResult.data) setProfile(profileResult.data);
     if (!wishlistResult.error) setWishlist((wishlistResult.data || []).map(x => x.product_id));
-    if (!inquiryResult.error) setInquiries(inquiryResult.data || []);
-    if (!conversationResult.error) setConversations(conversationResult.data || []);
+    if (profileResult.data?.role === "admin") {
+      const [allInquiries, allConversations] = await Promise.all([
+        supabase.from("product_inquiries").select("*, products(name)").order("created_at", { ascending:false }),
+        supabase.from("conversations").select("*").order("created_at", { ascending:false })
+      ]);
+      if (!allInquiries.error) setInquiries(allInquiries.data || []);
+      if (!allConversations.error) setConversations(allConversations.data || []);
+    } else {
+      if (!inquiryResult.error) setInquiries(inquiryResult.data || []);
+      if (!conversationResult.error) setConversations(conversationResult.data || []);
+    }
   }, []);
 
   useEffect(() => {
@@ -177,7 +186,7 @@ function App() {
   async function openInbox() {
     if (!session) { setAuthOpen(true); return; }
     if (isAdmin) {
-      const { data, error } = await supabase.from("conversations").select("*, profiles:customer_id(full_name,email)").order("created_at",{ascending:false});
+      const { data, error } = await supabase.from("conversations").select("*, profiles:customer_id(full_name)").order("created_at",{ascending:false});
       if (error) setNotice(error.message); else setConversations(data || []);
     }
     setPage("inbox");
