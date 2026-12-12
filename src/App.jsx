@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase, isSupabaseConfigured } from "./lib/supabase";
+import { apiRequest } from "./lib/api";
 
 const whatsappUrl = (message) => `https://wa.me/2348037727586?text=${encodeURIComponent(message)}`;
 const money = (value) => value == null ? "Ask for a quote" : new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(Number(value));
@@ -32,12 +33,16 @@ function App() {
 
   const loadPublicData = useCallback(async () => {
     if (!isSupabaseConfigured) return;
-    const [productResult, categoryResult] = await Promise.all([
-      supabase.from("products").select("*, categories(name)").order("created_at", { ascending:false }),
-      supabase.from("categories").select("*").order("sort_order")
-    ]);
-    if (!productResult.error) setProducts(productResult.data || []);
-    if (!categoryResult.error) setCategories(categoryResult.data || []);
+    try {
+      const [productResult, categoryResult] = await Promise.all([
+        apiRequest("/api/products"),
+        apiRequest("/api/categories")
+      ]);
+      setProducts(productResult.products || []);
+      setCategories(categoryResult.categories || []);
+    } catch (error) {
+      setNotice(error.message);
+    }
   }, []);
 
   const loadPrivateData = useCallback(async (userId) => {
@@ -144,18 +149,22 @@ function App() {
   async function submitInquiry(event) {
     event.preventDefault();
     if (!session) { setAuthOpen(true); setNotice("Please sign in before sending an enquiry."); return; }
-    const { error } = await supabase.from("product_inquiries").insert({
-      customer_id:session.user.id,
-      product_id:selectedProduct.id,
-      quantity:Number(inquiryForm.quantity),
-      destination_country:inquiryForm.country,
-      message:inquiryForm.message
-    });
-    if (error) setNotice(error.message);
-    else {
+    try {
+      await apiRequest("/api/inquiries", {
+        method:"POST",
+        token:session.access_token,
+        body:{
+          product_id:selectedProduct.id,
+          quantity:Number(inquiryForm.quantity),
+          destination_country:inquiryForm.country.trim().toUpperCase(),
+          message:inquiryForm.message
+        }
+      });
       setNotice("Your enquiry has been sent. Our team will review it.");
       setSelectedProduct(null); setInquiryForm({ quantity:"1", country:"Nigeria", message:"" });
       await loadPrivateData(session.user.id);
+    } catch (error) {
+      setNotice(error.message);
     }
   }
 
@@ -194,18 +203,29 @@ function App() {
 
   async function startConversation() {
     if (!session) { setAuthOpen(true); return; }
-    const { data, error } = await supabase.from("conversations").insert({ customer_id:session.user.id, subject:"General enquiry" }).select().single();
-    if (error) setNotice(error.message);
-    else { setConversations(old => [data,...old]); setActiveConversation(data.id); setPage("inbox"); }
+    try {
+      const result = await apiRequest("/api/conversations", {
+        method:"POST", token:session.access_token, body:{ subject:"General enquiry" }
+      });
+      const data = result.conversation;
+      setConversations(old => [data,...old]); setActiveConversation(data.id); setPage("inbox");
+    } catch (error) {
+      setNotice(error.message);
+    }
   }
 
   async function sendMessage(event) {
     event.preventDefault();
     if (!messageDraft.trim() || !activeConversation || !session) return;
-    const { error } = await supabase.from("messages").insert({
-      conversation_id:activeConversation, sender_id:session.user.id, body:messageDraft.trim(), original_language:"en"
-    });
-    if (error) setNotice(error.message); else setMessageDraft("");
+    try {
+      await apiRequest("/api/messages", {
+        method:"POST", token:session.access_token,
+        body:{ conversation_id:activeConversation, body:messageDraft.trim(), original_language:"en" }
+      });
+      setMessageDraft("");
+    } catch (error) {
+      setNotice(error.message);
+    }
   }
 
   if (!isSupabaseConfigured) return <div className="setup-screen"><h1>Orla's Kitchen</h1><p>Website connection needs to be configured.</p></div>;
